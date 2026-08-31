@@ -7,7 +7,6 @@ import {
   branchForTroveManager,
   maybeBranchForStabilityPool,
 } from "../config/protocol";
-import { applyDepositOperation } from "../indexing/stabilityPool";
 import { startOfDayUTC } from "../lib/time";
 
 /**
@@ -111,27 +110,27 @@ ponder.on("TroveManager:Liquidation", async ({ event, context }) => {
 });
 
 /**
- * A depositor's position after any Stability Pool operation.
+ * A depositor's position, set from the protocol's own figure.
  *
- * The event reports the deposit burned by liquidations and the yield accrued
- * since the depositor's last operation, both of which move the balance without
- * the depositor acting. See src/indexing/stabilityPool.ts.
+ * The pool reports the depositor's compounded deposit directly, which is the
+ * only reliable source: a deposit does not move only when its owner acts.
+ * Liquidations burn deposits pro rata to absorb debt, and yield compounds in
+ * unless claimed, so accumulating the signed `_topUpOrWithdrawal` from
+ * DepositOperation drifts away from the truth after the first liquidation --
+ * downward, because a withdrawal of principal-plus-yield exceeds the top-ups
+ * that were recorded. Clamping the result at zero hides the drift rather than
+ * fixing it.
+ *
+ * Known limitation: this is exact as of each depositor's last operation. A
+ * liquidation between two of their operations changes the compounded deposit
+ * without emitting anything per depositor, so the stored value is stale-high
+ * until they next act. Computing it otherwise would mean replaying the pool's
+ * P/S snapshot maths for every depositor on every liquidation.
  */
-ponder.on("StabilityPool:DepositOperation", async ({ event, context }) => {
+ponder.on("StabilityPool:DepositUpdated", async ({ event, context }) => {
   const branch = branchForStabilityPool(event.log.address);
   const depositor = getAddress(event.args._depositor);
-
-  const existing = await context.db.find(SpDeposit, {
-    branch: branch.symbol,
-    depositor,
-  });
-
-  const amount = applyDepositOperation(existing?.amount ?? 0n, {
-    depositLossSinceLastOperation: event.args._depositLossSinceLastOperation,
-    topUpOrWithdrawal: event.args._topUpOrWithdrawal,
-    yieldGainSinceLastOperation: event.args._yieldGainSinceLastOperation,
-    yieldGainClaimed: event.args._yieldGainClaimed,
-  });
+  const amount = event.args._newDeposit;
 
   await context.db
     .insert(SpDeposit)

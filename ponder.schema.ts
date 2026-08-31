@@ -31,6 +31,13 @@ export const PoolPosition = onchainTable(
     pool: t.text().notNull(),
     depositor: t.hex().notNull(),
     balance: t.bigint().notNull().default(0n),
+    /**
+     * True when the holder is protocol infrastructure -- a gauge, a vault, a
+     * staker proxy -- rather than a user. These addresses really do hold the
+     * tokens, so they are tracked and reconciled, but an aggregate over user
+     * positions must exclude them or it counts the same liquidity twice.
+     */
+    isProtocol: t.boolean().notNull().default(false),
   }),
   (table) => ({
     pk: primaryKey({ columns: [table.pool, table.depositor] }),
@@ -81,6 +88,23 @@ export const PendleBooster = onchainTable("pendle_booster", (t) => ({
   stakedaoGauge: t.hex(),
   penpieReceiptToken: t.hex(),
   eqbPoolId: t.bigint(),
+}));
+
+/**
+ * Reverse index from a booster contract back to its Pendle market.
+ *
+ * The booster subscriptions are factory-based and therefore fire for every
+ * Penpie receipt token, StakeDAO Pendle gauge and Equilibria pool on mainnet --
+ * hundreds of pools, to find three. Resolving that through `db.sql` would be
+ * costly beyond the query itself: Ponder flushes its entire write cache before
+ * any raw SQL, so it would tear down write batching on every one of those
+ * events. A primary-keyed lookup goes through `db.find`, which the cache serves.
+ *
+ * Keys are namespaced: "receipt:0x..", "gauge:0x..", "staking:0x..", "eqb:<pid>".
+ */
+export const PendleBoosterIndex = onchainTable("pendle_booster_index", (t) => ({
+  key: t.text().primaryKey(),
+  market: t.hex().notNull(),
 }));
 
 /**

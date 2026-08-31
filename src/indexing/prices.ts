@@ -42,17 +42,23 @@ export function toFixedPrice(price: number): bigint {
 }
 
 export type LlamaResponse = {
-  coins?: Record<string, { prices?: Array<{ price?: number }> }>;
+  coins?: Record<
+    string,
+    { prices?: Array<{ price?: number; timestamp?: number }> }
+  >;
 };
 
 /**
  * Pick the price to store for a coin from a DefiLlama batchHistorical window.
  *
- * The window spans the previous day up to the target midnight, and the maximum
- * is taken deliberately: these are yield-bearing collaterals whose price
- * ratchets upward, so the latest quote in the window is the right one, and the
- * maximum is robust to the API returning samples out of order or briefly
- * quoting a stale lower value.
+ * The window ends at the target midnight, so the latest sample in it is the
+ * one closest to the timestamp the row is labelled with.
+ *
+ * An earlier version took the MAXIMUM over the window. That is defensible for
+ * a yield-bearing collateral whose price only ratchets upward, but two of the
+ * six branches are BTC-denominated and move in both directions -- for those,
+ * the maximum systematically overstates the price, and it can also return a
+ * value from the previous day while the row claims to be this day's.
  *
  * Returns undefined when the API returned no usable sample, which the caller
  * must treat as a failure rather than as a zero price.
@@ -63,11 +69,19 @@ export function pickPrice(
 ): number | undefined {
   const samples = response.coins?.[key]?.prices;
   if (!Array.isArray(samples) || samples.length === 0) return undefined;
-  let max: number | undefined;
+
+  let best: { price: number; timestamp: number } | undefined;
   for (const sample of samples) {
     const price = sample?.price;
     if (typeof price !== "number" || !Number.isFinite(price)) continue;
-    if (max === undefined || price > max) max = price;
+    // Samples without a timestamp still count, but never displace a dated one.
+    const timestamp =
+      typeof sample.timestamp === "number" && Number.isFinite(sample.timestamp)
+        ? sample.timestamp
+        : Number.NEGATIVE_INFINITY;
+    if (best === undefined || timestamp > best.timestamp) {
+      best = { price, timestamp };
+    }
   }
-  return max;
+  return best?.price;
 }

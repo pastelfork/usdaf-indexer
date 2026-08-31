@@ -220,6 +220,7 @@ Two conventions run through `ponder.schema.ts`:
 | Table | Contents |
 | --- | --- |
 | `pool_position` | LP-denominated position per pool per user, all wrappers summed |
+| `pendle_booster_index` | Reverse index from booster contract to Pendle market |
 | `pool_wrapper_position` | Yearn/Beefy vault **shares** — a different unit, tracked apart |
 | `pendle_lp_position` | Pendle LP, direct or via Penpie/StakeDAO/Equilibria |
 | `pendle_booster` | Booster contracts discovered from factory events |
@@ -236,6 +237,33 @@ Two conventions run through `ponder.schema.ts`:
 
 Daily tables have a row only for days on which something changed, so a consumer
 plotting a series must forward-fill.
+
+`pool_position.is_protocol` marks holders that are infrastructure — a gauge, a
+vault, Convex's voter proxy. They really do hold the tokens, so they are indexed
+and reconciled, but a Convex deposit moves the LP to the voter proxy *and* mints
+gauge tokens to it, so the proxy accrues twice the deposit. Aggregate over user
+positions with `WHERE NOT is_protocol`; per-user queries are unaffected.
+
+## Known limitations
+
+Documented rather than hidden, because each is a deliberate trade-off:
+
+- **Stability Pool deposits are exact as of each depositor's last operation.**
+  A liquidation between two of a depositor's operations changes their compounded
+  deposit without emitting anything per depositor, so the stored value is
+  stale-high until they next act. Computing it otherwise means replaying the
+  pool's P/S snapshot maths for every depositor on every liquidation.
+- **Equilibria's Pendle receipt token is not indexed.** Positions there are
+  attributed from `Deposited`/`Withdrawn`, which names the caller — the same
+  weakness that was fixed for Convex. If the receipt is transferred between
+  addresses, attribution follows the depositor rather than the holder. The fix
+  is structurally identical to the Convex one but is not yet covered by
+  `reconcile`, and shipping an unverified change to position accounting is worse
+  than a documented gap.
+- **`reconcile` does not cover Pendle or the f(x) gauge.** f(x) attribution goes
+  through Convex per-user vault proxies, which the check does not resolve.
+- **Daily rows are sparse.** No row is written for a day in which nothing
+  changed; forward-fill when plotting.
 
 ## Further reading
 

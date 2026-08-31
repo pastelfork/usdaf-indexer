@@ -242,7 +242,12 @@ export default createConfig({
   blocks: {
     PricesUpdate: {
       chain: "mainnet",
-      interval: 7200, // once per day
+      // ~12h. Nominally 7200 blocks is exactly 24h at 12s, but real block
+      // times run slightly long, so a once-per-day interval drifts and
+      // eventually skips a whole UTC day. Firing twice a day guarantees every
+      // day gets at least one attempt; CollateralPrice is keyed by (day,
+      // branch) and upserts, so the extra run is idempotent.
+      interval: 3600,
       startBlock: 22976161,
     },
   },

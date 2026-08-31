@@ -23,28 +23,41 @@ describe("toFixedPrice", () => {
 
 describe("pickPrice", () => {
   const key = "coingecko:tbtc";
+  const at = (timestamp: number, price: number) => ({ timestamp, price });
 
-  it("takes the maximum sample in the window", () => {
+  it("takes the latest sample in the window, not the highest", () => {
+    // The window ends at the target midnight, so the last sample is the one
+    // the row is labelled for. Taking the maximum would overstate a
+    // BTC-denominated collateral that fell during the window.
     expect(
       pickPrice(
-        {
-          coins: {
-            [key]: { prices: [{ price: 3 }, { price: 7 }, { price: 5 }] },
-          },
-        },
+        { coins: { [key]: { prices: [at(100, 3), at(300, 5), at(200, 9)] } } },
         key,
       ),
-    ).toBe(7);
+    ).toBe(5);
   });
 
   it("ignores malformed samples", () => {
     expect(
       pickPrice(
         {
-          coins: {
-            [key]: { prices: [{}, { price: 4 }, { price: Number.NaN }] },
-          },
+          coins: { [key]: { prices: [{}, at(200, 4), { price: Number.NaN }] } },
         },
+        key,
+      ),
+    ).toBe(4);
+  });
+
+  it("still returns a price when samples carry no timestamp", () => {
+    expect(
+      pickPrice({ coins: { [key]: { prices: [{ price: 7 }] } } }, key),
+    ).toBe(7);
+  });
+
+  it("prefers a dated sample over an undated one", () => {
+    expect(
+      pickPrice(
+        { coins: { [key]: { prices: [{ price: 7 }, at(1, 4)] } } },
         key,
       ),
     ).toBe(4);

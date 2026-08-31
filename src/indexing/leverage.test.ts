@@ -2,9 +2,12 @@ import { describe, expect, it } from "vitest";
 import {
   ADJUST_TROVE_SELECTOR,
   abs,
+  COLLATERAL_MOVING_OPERATIONS,
   callsMatching,
   deriveTroveId,
   OPEN_LEVERAGED_TROVE_SELECTOR,
+  OPEN_OPERATIONS,
+  TroveOperationKind,
   ZAPPER_DEPLOYMENT_BLOCK,
 } from "./leverage";
 
@@ -110,5 +113,35 @@ describe("abs", () => {
     expect(abs(-5n)).toBe(5n);
     expect(abs(5n)).toBe(5n);
     expect(abs(0n)).toBe(0n);
+  });
+});
+
+describe("collateral-moving operations", () => {
+  it("includes openTroveAndJoinBatch, which an earlier version omitted", () => {
+    // 51 of 281 opens on mainnet use this variant. Omitting it recorded zero
+    // owner collateral for 18% of opens that deposited real collateral.
+    expect(OPEN_OPERATIONS).toContain(TroveOperationKind.openTroveAndJoinBatch);
+    expect(COLLATERAL_MOVING_OPERATIONS).toContain(
+      TroveOperationKind.openTroveAndJoinBatch,
+    );
+  });
+
+  it("treats a close as a collateral movement so the series nets", () => {
+    expect(COLLATERAL_MOVING_OPERATIONS).toContain(
+      TroveOperationKind.closeTrove,
+    );
+  });
+
+  it("excludes operations that never move collateral", () => {
+    // adjustTroveInterestRate (3), setInterestBatchManager (8), removeFromBatch
+    // (9) carry no collateral change in any observed event.
+    for (const op of [3, 8, 9]) {
+      expect(COLLATERAL_MOVING_OPERATIONS).not.toContain(op);
+    }
+  });
+
+  it("only treats opens as candidates for open_leveraged_trove calldata", () => {
+    expect(OPEN_OPERATIONS).not.toContain(TroveOperationKind.adjustTrove);
+    expect(OPEN_OPERATIONS).not.toContain(TroveOperationKind.closeTrove);
   });
 });

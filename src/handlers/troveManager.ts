@@ -9,9 +9,11 @@ import { type Branch, branchForTroveManager } from "../config/protocol";
 import {
   ADJUST_TROVE_SELECTOR,
   abs,
+  COLLATERAL_MOVING_OPERATIONS,
   callsMatching,
   deriveTroveId,
   OPEN_LEVERAGED_TROVE_SELECTOR,
+  OPEN_OPERATIONS,
   type Trace,
   TroveOperationKind,
   ZAPPER_DEPLOYMENT_BLOCK,
@@ -107,17 +109,14 @@ ponder.on("TroveManager:TroveOperation", async ({ event, context }) => {
   const operation = event.args._operation;
   const collChange = event.args._collChangeFromOperation;
 
-  // Default: the whole change is the owner's own collateral.
-  let ownerCollChange =
-    operation === TroveOperationKind.openTrove ||
-    operation === TroveOperationKind.adjustTrove
-      ? collChange
-      : 0n;
+  // Default: the whole change is the owner's own collateral. Only a matching
+  // zapper call below reassigns any of it to leverage.
+  const movesCollateral = COLLATERAL_MOVING_OPERATIONS.includes(operation);
+  let ownerCollChange = movesCollateral ? collChange : 0n;
   let leveragedCollChange = 0n;
 
-  const leverageable =
-    operation === TroveOperationKind.openTrove ||
-    operation === TroveOperationKind.adjustTrove;
+  const isOpen = OPEN_OPERATIONS.includes(operation);
+  const leverageable = isOpen || operation === TroveOperationKind.adjustTrove;
 
   // Skip the trace call entirely for blocks before the zapper existed; nothing
   // there can match, and traces are the most expensive request we make.
@@ -127,7 +126,7 @@ ponder.on("TroveManager:TroveOperation", async ({ event, context }) => {
       params: [event.transaction.hash] as never,
     })) as Trace[];
 
-    if (operation === TroveOperationKind.openTrove) {
+    if (isOpen) {
       // Anyone may call the zapper, so match on the callee and re-derive the
       // trove id to find the call that opened *this* trove.
       for (const input of callsMatching(traces, {

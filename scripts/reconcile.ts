@@ -54,6 +54,9 @@ const REWARD_WITHDRAWN = parseAbiItem(
 const BALANCE_OF = parseAbiItem(
   "function balanceOf(address) view returns (uint256)",
 );
+const STAKING_TOKEN = parseAbiItem(
+  "function staking_token() view returns (address)",
+);
 
 /**
  * A decoded log. Providers return these untyped from a dynamic event filter,
@@ -232,6 +235,34 @@ async function replayConvexReceipt(
   return ledger;
 }
 
+/**
+ * A StakeDAO v1 gauge's staking_token is recorded in the registry so its burns
+ * can be skipped. If StakeDAO ever re-points a gauge at a new vault the literal
+ * goes stale and real double-counting begins silently, so check it against the
+ * chain rather than trusting the constant.
+ */
+async function checkStakingTokens(pool: Pool): Promise<number> {
+  let failures = 0;
+  for (const w of pool.wrappers as readonly Wrapper[]) {
+    if (w.kind !== "stakeDaoV1") continue;
+    const onchain = (await client.readContract({
+      address: w.address,
+      abi: [STAKING_TOKEN],
+      functionName: "staking_token",
+    })) as Address;
+    const ok =
+      w.stakingToken !== undefined &&
+      getAddress(onchain) === getAddress(w.stakingToken);
+    if (!ok) failures++;
+    console.log(
+      `  ${ok ? "OK  " : "FAIL"}  ${`${w.contract} staking_token`.padEnd(26)} ${onchain}${
+        ok ? "" : `  configured=${w.stakingToken ?? "(none)"}`
+      }`,
+    );
+  }
+  return failures;
+}
+
 async function reconcilePool(pool: Pool, head: bigint) {
   console.log(
     `\n${"=".repeat(72)}\n${pool.label}  [${pool.id}]\n${"=".repeat(72)}`,
@@ -297,7 +328,7 @@ async function reconcilePool(pool: Pool, head: bigint) {
     }
   }
 
-  let failures = 0;
+  let failures = await checkStakingTokens(pool);
   for (const s of sources) {
     const holders = [...s.ledger.keys()].filter((h) => h !== zeroAddress);
     const mismatches: Array<[Address, bigint, bigint]> = [];

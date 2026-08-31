@@ -122,7 +122,22 @@ Two changes affect numbers, not just shape:
   Divide by `1e18`. The old type carried roughly seven significant digits,
   which lost cents on BTC-denominated collateral.
 - **Stability Pool deposits** previously summed only `topUpOrWithdrawal`,
-  ignoring deposits burned by liquidations and yield that compounds in. Values
-  in `sp_deposit` will not match the old `current_sp_depositors_balances` for
-  any depositor who lived through a liquidation — the new figure is the correct
-  one.
+  ignoring deposits burned by liquidations and yield that compounds in. They are
+  now set absolutely from the pool's own `DepositUpdated._newDeposit`. Values in
+  `sp_deposit` will not match the old `current_sp_depositors_balances` for any
+  depositor who lived through a liquidation — the new figure is the correct one.
+- **Collateral prices** are now the latest sample in the query window rather
+  than the maximum. The maximum is defensible for a yield-bearing collateral
+  that only ratchets upward, but two branches are BTC-denominated and move both
+  ways, so it systematically overstated them.
+- **Trove operations** now attribute collateral for `openTroveAndJoinBatch`
+  (18% of all opens) and `closeTrove`, which previously recorded
+  `ownerCollChange = 0` despite moving real collateral. Any historical
+  "user-deposited collateral" aggregate was short by those positions.
+
+## New columns
+
+`pool_position.is_protocol` flags holders that are infrastructure rather than
+users — gauges, vaults, Convex's voter proxy. The old tables had no equivalent,
+and summing them without filtering overstated supply severalfold. Use
+`WHERE NOT is_protocol` for aggregates.

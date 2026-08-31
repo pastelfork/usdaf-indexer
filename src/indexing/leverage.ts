@@ -34,11 +34,42 @@ export const ADJUST_TROVE_SELECTOR = "0x84e5253c";
  */
 export const ZAPPER_DEPLOYMENT_BLOCK = 23_090_319n;
 
-/** Operations whose collateral change can include leveraged collateral. */
+/**
+ * Liquity v2 trove operations, by their position in the ITroveEvents enum.
+ *
+ * Only some of these move collateral. An on-chain census across all six
+ * branches found 230 openTrove, 51 openTroveAndJoinBatch, 265 closeTrove and
+ * 1369 adjustTrove events carrying a collateral change; adjustTroveInterestRate,
+ * setInterestBatchManager and removeFromBatch never carry one.
+ */
 export const TroveOperationKind = {
   openTrove: 0,
+  closeTrove: 1,
   adjustTrove: 2,
+  openTroveAndJoinBatch: 7,
 } as const;
+
+/**
+ * Operations whose collateral change is attributable to someone.
+ *
+ * openTroveAndJoinBatch is an open like any other -- omitting it recorded zero
+ * owner collateral for 18% of all opens despite real deposits. closeTrove
+ * returns collateral to the owner, and the zapper exposes no close function
+ * (only open_leveraged_trove, lever_up_trove and lever_down_trove, the last
+ * two of which surface as adjustTrove), so a close is always the owner's.
+ */
+export const COLLATERAL_MOVING_OPERATIONS: readonly number[] = [
+  TroveOperationKind.openTrove,
+  TroveOperationKind.closeTrove,
+  TroveOperationKind.adjustTrove,
+  TroveOperationKind.openTroveAndJoinBatch,
+];
+
+/** Opens, where the zapper's open_leveraged_trove calldata may apply. */
+export const OPEN_OPERATIONS: readonly number[] = [
+  TroveOperationKind.openTrove,
+  TroveOperationKind.openTroveAndJoinBatch,
+];
 
 /**
  * Recompute a trove id the way BorrowerOperations.sol does:

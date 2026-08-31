@@ -2,6 +2,7 @@ import type { Context } from "ponder:registry";
 import { PoolPosition, PoolWrapperPosition } from "ponder:schema";
 import type { Address } from "viem";
 import { getAddress, zeroAddress } from "viem";
+import { isProtocolHolder } from "../config/pools";
 
 type Store = Context["db"];
 
@@ -23,9 +24,17 @@ async function shiftBalance(
   delta: bigint,
 ): Promise<void> {
   if (delta === 0n) return;
+  const depositor = getAddress(who);
   await db
     .insert(PoolPosition)
-    .values({ pool, depositor: getAddress(who), balance: delta })
+    .values({
+      pool,
+      depositor,
+      balance: delta,
+      isProtocol: isProtocolHolder(depositor),
+    })
+    // isProtocol is a property of the address, not of this event, so it is
+    // never updated -- only set when the row is first created.
     .onConflictDoUpdate((row) => ({ balance: row.balance + delta }));
 }
 

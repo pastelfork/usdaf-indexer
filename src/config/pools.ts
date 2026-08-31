@@ -375,3 +375,37 @@ export const FXN_POOLS_BY_PID: ReadonlyMap<bigint, string> = new Map(
 
 export const FXN_GAUGES = addressesOfKind("fxnGauge");
 export const FXN_GAUGES_START = earliestOfKind("fxnGauge");
+
+/**
+ * Contracts that hold LP tokens on other people's behalf.
+ *
+ * These addresses genuinely hold the tokens on-chain, so the indexer tracks
+ * them and `pnpm reconcile` expects to find them -- but they are not user
+ * positions. A Convex deposit, for example, moves the LP to Convex's voter
+ * proxy and mints gauge tokens to it as well, so the proxy accumulates twice
+ * the deposited amount while the depositor's own balance stays correct.
+ * Summing every row without excluding these overstates total supply severalfold.
+ *
+ * Rows for these addresses carry `isProtocol = true`, so aggregates can filter
+ * them out while per-user queries are unaffected.
+ */
+const PROTOCOL_EXTRAS: readonly Address[] = [
+  "0x989AEb4d175e16225E39E87d0D97A3360524AD80", // Convex VoterProxy
+  "0xc3a6CfC4c8112fBfd77f0d095a0eE2f2F4505Eef", // StakeDAO v1 -> v2 migrator
+];
+
+const protocolHolders = new Set<Address>([
+  ...POOLS.map((p) => getAddress(p.lp.address)),
+  ...POOLS.flatMap((p) =>
+    (p.wrappers as readonly Wrapper[]).flatMap((w) =>
+      [w.address, w.receipt, w.rewards, w.stakingToken]
+        .filter((a): a is Address => a !== undefined)
+        .map(getAddress),
+    ),
+  ),
+  ...PROTOCOL_EXTRAS.map(getAddress),
+]);
+
+/** True if an address holds LP tokens as infrastructure, not as a user. */
+export const isProtocolHolder = (address: Address): boolean =>
+  protocolHolders.has(getAddress(address));

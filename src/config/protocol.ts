@@ -1,5 +1,5 @@
-import { getAddress } from "viem";
 import type { Address } from "viem";
+import { getAddress } from "viem";
 
 /**
  * USDaf is a Liquity v2 fork: a single stablecoin backed by several

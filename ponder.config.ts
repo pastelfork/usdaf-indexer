@@ -1,35 +1,34 @@
 import { createConfig, factory, mergeAbis } from "ponder";
-import { markets } from "./src/pendleMarkets";
-import { STABILITY_POOLS, TROVE_MANAGERS } from "./src/config/protocol";
-
-import { StabilityPoolAbi } from "./abis/StabilityPoolAbi";
-import { CurveStableSwapNgAbi } from "./abis/CurveStableSwapNgAbi";
-import { CurveLiquidityGaugeV6Abi } from "./abis/CurveLiquidityGaugeV6Abi";
-import { ConvexBoosterAbi } from "./abis/ConvexBoosterAbi";
-import { USDafAbi } from "./abis/USDafAbi";
-import { TroveManagerAbi } from "./abis/TroveManagerAbi";
-import { StakeDaoLiquidityGaugeV4Abi } from "./abis/StakeDaoLiquidityGaugeV4Abi";
-import { YearnTokenVaultAbi } from "./abis/YearnTokenVaultAbi";
+import { parseAbiItem } from "viem";
 import { AfCvxImplAbi } from "./abis/AfCvxImplAbi";
 import { AfCvxProxyAbi } from "./abis/AfCvxProxyAbi";
-import { YearnV3VaultAbi } from "./abis/YearnV3VaultAbi";
-import { TokenLockerAbi } from "./abis/TokenLockerAbi";
-import { StakeDaoRewardVaultAbi } from "./abis/StakeDaoRewardVaultAbi";
-import { SharedLiquidityGaugeProxyAbi } from "./abis/SharedLiquidityGaugeProxyAbi";
-import { SharedLiquidityGaugeImplAbi } from "./abis/SharedLiquidityGaugeImplAbi";
+import { BeefyVaultV7ImplAbi } from "./abis/BeefyVaultV7ImplAbi";
+import { BeefyVaultV7ProxyAbi } from "./abis/BeefyVaultV7ProxyAbi";
+import { ConvexBoosterAbi } from "./abis/ConvexBoosterAbi";
 import { ConvexFxnPoolRegistryAbi } from "./abis/ConvexFxnPoolRegistryAbi";
-import { PendleMarketV3Abi } from "./abis/PendleMarketV3Abi";
+import { CurveLiquidityGaugeV6Abi } from "./abis/CurveLiquidityGaugeV6Abi";
+import { CurveStableSwapNgAbi } from "./abis/CurveStableSwapNgAbi";
 import { EqbPendleBoosterImplAbi } from "./abis/EqbPendleBoosterImplAbi";
 import { EqbPendleBoosterProxyAbi } from "./abis/EqbPendleBoosterProxyAbi";
 import { Erc20Abi } from "./abis/Erc20Abi";
 import { EulerVaultImplAbi } from "./abis/EulerVaultImplAbi";
 import { EulerVaultProxyAbi } from "./abis/EulerVaultProxyAbi";
-import { BeefyVaultV7ProxyAbi } from "./abis/BeefyVaultV7ProxyAbi";
-import { BeefyVaultV7ImplAbi } from "./abis/BeefyVaultV7ImplAbi";
+import { PendleMarketV3Abi } from "./abis/PendleMarketV3Abi";
+import { PendleVaultFactoryAbi } from "./abis/PendleVaultFactoryAbi";
 import { PenpieStakingImplAbi } from "./abis/PenpieStakingImplAbi";
 import { PenpieStakingProxyAbi } from "./abis/PenpieStakingProxyAbi";
-import { PendleVaultFactoryAbi } from "./abis/PendleVaultFactoryAbi";
-import { parseAbiItem } from "viem";
+import { SharedLiquidityGaugeImplAbi } from "./abis/SharedLiquidityGaugeImplAbi";
+import { SharedLiquidityGaugeProxyAbi } from "./abis/SharedLiquidityGaugeProxyAbi";
+import { StabilityPoolAbi } from "./abis/StabilityPoolAbi";
+import { StakeDaoLiquidityGaugeV4Abi } from "./abis/StakeDaoLiquidityGaugeV4Abi";
+import { StakeDaoRewardVaultAbi } from "./abis/StakeDaoRewardVaultAbi";
+import { TokenLockerAbi } from "./abis/TokenLockerAbi";
+import { TroveManagerAbi } from "./abis/TroveManagerAbi";
+import { USDafAbi } from "./abis/USDafAbi";
+import { YearnTokenVaultAbi } from "./abis/YearnTokenVaultAbi";
+import { YearnV3VaultAbi } from "./abis/YearnV3VaultAbi";
+import { STABILITY_POOLS, TROVE_MANAGERS } from "./src/config/protocol";
+import { markets } from "./src/pendleMarkets";
 
 export default createConfig({
   database: {
@@ -212,7 +211,7 @@ export default createConfig({
       address: factory({
         address: "0x6E799758CEE75DAe3d84e09D40dc416eCf713652",
         event: parseAbiItem(
-          "event PoolAdded(address _market, address _rewarder, address _receiptToken)"
+          "event PoolAdded(address _market, address _rewarder, address _receiptToken)",
         ),
         parameter: "_receiptToken",
         startBlock: 23026848,
@@ -231,7 +230,7 @@ export default createConfig({
       address: factory({
         address: "0x50D0335398435ac5cc617bd8eE1cFeE30a13f6BB",
         event: parseAbiItem(
-          "event GaugeDeployed(address proxy, address stakeToken, address impl)"
+          "event GaugeDeployed(address proxy, address stakeToken, address impl)",
         ),
         parameter: "proxy",
         startBlock: 23026848,

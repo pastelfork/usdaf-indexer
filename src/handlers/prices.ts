@@ -1,6 +1,6 @@
 import { ponder } from "ponder:registry";
-import axios from "axios";
 import { Prices } from "ponder:schema";
+import axios from "axios";
 import { erc4626Abi } from "viem";
 import { symbolToColumn } from "../mappings";
 import { getStartOfDayUTC } from "../utils/dateUtils";
@@ -53,7 +53,7 @@ ponder.on("PricesUpdate:block", async ({ event, context }) => {
       const maxPrice = Array.isArray(value.prices)
         ? value.prices.reduce(
             (max: number, p: any) => (p.price > max ? p.price : max),
-            -Infinity
+            -Infinity,
           )
         : 0;
       priceInsert[column] = maxPrice;

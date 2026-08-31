@@ -1,7 +1,7 @@
 import { ponder } from "ponder:registry";
 import {
-  VeasfLocks,
   VeasfLockExtended,
+  VeasfLocks,
   VeasfLocksFrozen,
   VeasfLockUnfrozen,
 } from "ponder:schema";

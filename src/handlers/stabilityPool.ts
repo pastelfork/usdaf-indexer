@@ -1,9 +1,9 @@
 import { ponder } from "ponder:registry";
 import {
-  InterestRewards,
-  CurrentSpUsdafBalances,
-  SpUsdafBalances,
   CurrentSpDepositorsBalances,
+  CurrentSpUsdafBalances,
+  InterestRewards,
+  SpUsdafBalances,
 } from "ponder:schema";
 import { getAddress, zeroAddress } from "viem";
 import { spToColumn } from "../mappings";
@@ -17,10 +17,7 @@ ponder.on("USDaf:Transfer", async ({ event, context }) => {
   const to = getAddress(event.args.to);
 
   // case if interest minted to SP
-  if (
-    from === zeroAddress &&
-    Object.prototype.hasOwnProperty.call(spToColumn, to)
-  ) {
+  if (from === zeroAddress && Object.hasOwn(spToColumn, to)) {
     const column = spToColumn[to as keyof typeof spToColumn];
     // Insert or update the correct column in InterestRewards
     await context.db
@@ -36,7 +33,7 @@ ponder.on("USDaf:Transfer", async ({ event, context }) => {
   }
 
   // case if USDaf trasnferred to SP
-  if (Object.prototype.hasOwnProperty.call(spToColumn, to)) {
+  if (Object.hasOwn(spToColumn, to)) {
     const column = spToColumn[to as keyof typeof spToColumn];
     // first we add to the running balances of SP
     const currentSpUsdafBalances = await context.db
@@ -74,7 +71,7 @@ ponder.on("USDaf:Transfer", async ({ event, context }) => {
   }
 
   // case if USDaf transferred from SP
-  if (Object.prototype.hasOwnProperty.call(spToColumn, from)) {
+  if (Object.hasOwn(spToColumn, from)) {
     const column = spToColumn[from as keyof typeof spToColumn];
     // first we subtract from the running balances of SP
     const currentSpUsdafBalances = await context.db

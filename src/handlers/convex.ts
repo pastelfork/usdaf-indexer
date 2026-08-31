@@ -1,9 +1,9 @@
 import { ponder } from "ponder:registry";
 import {
-  UsdafLpBalance,
   AfcvxLpBalance,
-  LqtyforksLpBalance,
   FraxAfLpBalance,
+  LqtyforksLpBalance,
+  UsdafLpBalance,
 } from "ponder:schema";
 import { getAddress } from "viem";
 

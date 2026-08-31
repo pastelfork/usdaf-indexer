@@ -1,16 +1,16 @@
 import { ponder } from "ponder:registry";
-import { TroveOperation, TroveUpdated, Redemption } from "ponder:schema";
-import { PriceFeedAbi } from "../../abis/PriceFeedAbi";
+import { Redemption, TroveOperation, TroveUpdated } from "ponder:schema";
 import {
-  getAddress,
   decodeFunctionData,
   encodeAbiParameters,
-  keccak256,
+  getAddress,
   hexToBigInt,
+  keccak256,
 } from "viem";
-import { tmToPriceFeed, tmToZapper, tmToBorrowerOps } from "../mappings";
 import { BorrowerOperationsAbi } from "../../abis/BorrowerOperationsAbi";
+import { PriceFeedAbi } from "../../abis/PriceFeedAbi";
 import { UsdafFlashZapperAbi } from "../../abis/UsdafFlashZapperAbi";
+import { tmToBorrowerOps, tmToPriceFeed, tmToZapper } from "../mappings";
 
 const ZAPPER_DEPLOYMENT_BLOCK: bigint = BigInt(23090319);
 
@@ -128,7 +128,7 @@ ponder.on("TroveManager:TroveOperation", async ({ event, context }) => {
           (trace: any) =>
             trace.action &&
             getAddress(trace.action.to) === zapper &&
-            trace.action.input.substring(0, 10) === "0x339f6958" // open_leveraged_trove 4byte
+            trace.action.input.substring(0, 10) === "0x339f6958", // open_leveraged_trove 4byte
         )
         .map((trace: any) => trace.action.input);
 
@@ -151,8 +151,8 @@ ponder.on("TroveManager:TroveOperation", async ({ event, context }) => {
               zapper as `0x${string}`,
               args[0] as `0x${string}`,
               args[1] as bigint,
-            ]
-          )
+            ],
+          ),
         );
         // If the trove is opened through zapper, the calculated troveId will match the one in event log
         // so we extract the collateral portions from function input
@@ -178,7 +178,7 @@ ponder.on("TroveManager:TroveOperation", async ({ event, context }) => {
             trace.action &&
             getAddress(trace.action.from) === zapper && // from = zapper
             getAddress(trace.action.to) === borrowerOps && // to = borrowerOps
-            trace.action.input.substring(0, 10) === "0x84e5253c" // adjustTrove 4byte
+            trace.action.input.substring(0, 10) === "0x84e5253c", // adjustTrove 4byte
         )
         .map((trace: any) => trace.action.input);
 

@@ -45,7 +45,7 @@ export const CurrentSpUsdafBalances = onchainTable(
     sfrxUSD: t.bigint().notNull().default(0n),
     tBTC: t.bigint().notNull().default(0n),
     WBTC: t.bigint().notNull().default(0n),
-  })
+  }),
 );
 
 // Daily USDaf balances in SP
@@ -71,7 +71,7 @@ export const CurrentSpDepositorsBalances = onchainTable(
     sfrxUSD: t.bigint().notNull().default(0n),
     tBTC: t.bigint().notNull().default(0n),
     WBTC: t.bigint().notNull().default(0n),
-  })
+  }),
 );
 
 // Current USDaf LP balances for each depositor
@@ -144,7 +144,7 @@ export const DsaLpConvexVaultMapping = onchainTable(
     vault: t.hex().primaryKey(),
     user: t.hex().notNull(),
     transactionHash: t.hex().notNull(), // tx that created the vault
-  })
+  }),
 );
 
 export const DsaLpBalance = onchainTable("dsa_lp_balance", (t) => ({
@@ -174,7 +174,7 @@ export const EulerFrontierBalance = onchainTable(
     usdcShares: t.bigint().notNull().default(0n),
     usdafShares: t.bigint().notNull().default(0n),
     usdtShares: t.bigint().notNull().default(0n),
-  })
+  }),
 );
 
 // Redemption

@@ -17,10 +17,8 @@
     "reconcile": "tsx --env-file=.env.local scripts/reconcile.ts"
   },
   "dependencies": {
-    "axios": "^1.11.0",
     "hono": "^4.13.5",
     "ponder": "0.17.8",
-    "uuid": "^13.0.0",
     "viem": "^2.56.0"
   },
   "devDependencies": {

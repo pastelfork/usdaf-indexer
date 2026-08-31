@@ -1,106 +1,90 @@
 import { ponder } from "ponder:registry";
 import {
+  VeasfLock,
   VeasfLockExtended,
-  VeasfLocks,
-  VeasfLocksFrozen,
+  VeasfLockFrozen,
   VeasfLockUnfrozen,
 } from "ponder:schema";
-import { v4 as uuidv4 } from "uuid";
+import { getAddress } from "viem";
 
-// veASF locks
+/**
+ * veASF lock lifecycle.
+ *
+ * Ids are derived from the transaction hash, log index and -- for the batched
+ * variants that carry an array of locks -- the position within that array.
+ * They were previously random UUIDs, which meant re-indexing the same block
+ * range produced different primary keys for the same on-chain events, so a
+ * reorg or a rebuild could duplicate rows instead of replacing them.
+ */
+const lockId = (hash: string, logIndex: number, position = 0) =>
+  `${hash}-${logIndex}-${position}`;
+
 ponder.on("Veasf:LockCreated", async ({ event, context }) => {
-  const account = event.args.account;
-  const amount = event.args.amount;
-  const weeks = event.args._weeks;
-  const timestamp = event.block.timestamp;
-
-  await context.db.insert(VeasfLocks).values({
-    id: uuidv4(),
-    account: account,
-    amount: amount,
-    weeks: weeks,
-    timestamp: timestamp,
+  await context.db.insert(VeasfLock).values({
+    id: lockId(event.transaction.hash, event.log.logIndex),
+    account: getAddress(event.args.account),
+    amount: event.args.amount,
+    weeks: event.args._weeks,
+    timestamp: event.block.timestamp,
     transactionHash: event.transaction.hash,
   });
 });
 
 ponder.on("Veasf:LocksCreated", async ({ event, context }) => {
-  const account = event.args.account;
-  const newLocks = event.args.newLocks;
-  const timestamp = event.block.timestamp;
-
-  for (const lock of newLocks) {
-    await context.db.insert(VeasfLocks).values({
-      id: uuidv4(),
-      account: account,
+  for (const [position, lock] of event.args.newLocks.entries()) {
+    await context.db.insert(VeasfLock).values({
+      id: lockId(event.transaction.hash, event.log.logIndex, position),
+      account: getAddress(event.args.account),
       amount: lock.amount,
       weeks: lock.weeksToUnlock,
-      timestamp: timestamp,
+      timestamp: event.block.timestamp,
       transactionHash: event.transaction.hash,
     });
   }
 });
 
 ponder.on("Veasf:LockExtended", async ({ event, context }) => {
-  const account = event.args.account;
-  const amount = event.args.amount;
-  const weeks = event.args._weeks;
-  const newWeeks = event.args.newWeeks;
-  const timestamp = event.block.timestamp;
-
   await context.db.insert(VeasfLockExtended).values({
-    id: uuidv4(),
-    account: account,
-    amount: amount,
-    weeks: weeks,
-    newWeeks: newWeeks,
-    timestamp: timestamp,
+    id: lockId(event.transaction.hash, event.log.logIndex),
+    account: getAddress(event.args.account),
+    amount: event.args.amount,
+    weeks: event.args._weeks,
+    newWeeks: event.args.newWeeks,
+    timestamp: event.block.timestamp,
     transactionHash: event.transaction.hash,
   });
 });
 
 ponder.on("Veasf:LocksExtended", async ({ event, context }) => {
-  const account = event.args.account;
-  const locks = event.args.locks;
-  const timestamp = event.block.timestamp;
-
-  for (const lock of locks) {
+  for (const [position, lock] of event.args.locks.entries()) {
     await context.db.insert(VeasfLockExtended).values({
-      id: uuidv4(),
-      account: account,
+      id: lockId(event.transaction.hash, event.log.logIndex, position),
+      account: getAddress(event.args.account),
       amount: lock.amount,
       weeks: lock.currentWeeks,
       newWeeks: lock.newWeeks,
-      timestamp: timestamp,
+      timestamp: event.block.timestamp,
       transactionHash: event.transaction.hash,
     });
   }
 });
 
 ponder.on("Veasf:LocksFrozen", async ({ event, context }) => {
-  const account = event.args.account;
-  const amount = event.args.amount;
-  const timestamp = event.block.timestamp;
-
-  await context.db.insert(VeasfLocksFrozen).values({
-    id: uuidv4(),
-    account: account,
-    amount: amount,
-    timestamp: timestamp,
+  await context.db.insert(VeasfLockFrozen).values({
+    id: lockId(event.transaction.hash, event.log.logIndex),
+    account: getAddress(event.args.account),
+    amount: event.args.amount,
+    timestamp: event.block.timestamp,
     transactionHash: event.transaction.hash,
   });
 });
 
 ponder.on("Veasf:LocksUnfrozen", async ({ event, context }) => {
-  const account = event.args.account;
-  const amount = event.args.amount;
-  const timestamp = event.block.timestamp;
-
   await context.db.insert(VeasfLockUnfrozen).values({
-    id: uuidv4(),
-    account: account,
-    amount: amount,
-    timestamp: timestamp,
+    id: lockId(event.transaction.hash, event.log.logIndex),
+    account: getAddress(event.args.account),
+    amount: event.args.amount,
+    timestamp: event.block.timestamp,
     transactionHash: event.transaction.hash,
   });
 });

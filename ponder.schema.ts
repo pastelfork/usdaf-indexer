@@ -1,108 +1,301 @@
-import { onchainTable } from "ponder";
+import { onchainTable, primaryKey } from "ponder";
 
-// Daily collateral asset prices
-export const Prices = onchainTable("prices", (t) => ({
-  timestamp: t.bigint().primaryKey(),
-  ysyBOLD: t.real().notNull(),
-  scrvUSD: t.real().notNull(),
-  sUSDS: t.real().notNull(),
-  sfrxUSD: t.real().notNull(),
-  tBTC: t.real().notNull(),
-  WBTC: t.real().notNull(),
-}));
+/**
+ * Two conventions run through this schema.
+ *
+ * Collateral branches and pools are identified by a stable text key (the
+ * branch's collateral symbol, the pool's registry id) rather than by a column
+ * per branch. The previous schema stored one column per collateral -- adding a
+ * seventh branch meant altering five tables and every handler that wrote them,
+ * and it forced dynamic column indexing that defeated type checking.
+ *
+ * Amounts are integers in their token's own precision, never floats. Prices
+ * are scaled to 18 decimals for the same reason.
+ */
 
-// Daily USDaf interest minted to SP
-export const InterestRewards = onchainTable("interest_rewards", (t) => ({
-  timestamp: t.bigint().primaryKey(),
-  ysyBOLD: t.bigint().notNull().default(0n),
-  scrvUSD: t.bigint().notNull().default(0n),
-  sUSDS: t.bigint().notNull().default(0n),
-  sfrxUSD: t.bigint().notNull().default(0n),
-  tBTC: t.bigint().notNull().default(0n),
-  WBTC: t.bigint().notNull().default(0n),
-}));
+/** Whole days, as a unix timestamp at 00:00:00 UTC. */
+type Day = bigint;
 
-// Daily collateral asset balances from liquidation in SP
-export const LiquidationRewards = onchainTable("liquidation_rewards", (t) => ({
-  timestamp: t.bigint().primaryKey(),
-  ysyBOLD: t.bigint().notNull().default(0n),
-  scrvUSD: t.bigint().notNull().default(0n),
-  sUSDS: t.bigint().notNull().default(0n),
-  sfrxUSD: t.bigint().notNull().default(0n),
-  tBTC: t.bigint().notNull().default(0n),
-  WBTC: t.bigint().notNull().default(0n),
-}));
+// ---------------------------------------------------------------------------
+// Liquidity positions
+// ---------------------------------------------------------------------------
 
-// Current USDaf balances in SP
-export const CurrentSpUsdafBalances = onchainTable(
-  "current_sp_usdaf_balances",
+/**
+ * A user's position in a pool, denominated in LP tokens, summed across every
+ * place the position can be held: the LP token itself, Curve and StakeDAO
+ * gauges, and Convex. See src/config/pools.ts for the full set.
+ */
+export const PoolPosition = onchainTable(
+  "pool_position",
   (t) => ({
-    id: t.hex().primaryKey(), // this table only has 1 record, set to zeroAddress
-    lastUpdated: t.bigint().notNull(), // actual block ts
-    ysyBOLD: t.bigint().notNull().default(0n),
-    scrvUSD: t.bigint().notNull().default(0n),
-    sUSDS: t.bigint().notNull().default(0n),
-    sfrxUSD: t.bigint().notNull().default(0n),
-    tBTC: t.bigint().notNull().default(0n),
-    WBTC: t.bigint().notNull().default(0n),
+    pool: t.text().notNull(),
+    depositor: t.hex().notNull(),
+    balance: t.bigint().notNull().default(0n),
+  }),
+  (table) => ({
+    pk: primaryKey({ columns: [table.pool, table.depositor] }),
   }),
 );
 
-// Daily USDaf balances in SP
-export const SpUsdafBalances = onchainTable("sp_usdaf_balances", (t) => ({
-  timestamp: t.bigint().primaryKey(),
-  ysyBOLD: t.bigint().notNull(),
-  scrvUSD: t.bigint().notNull(),
-  sUSDS: t.bigint().notNull(),
-  sfrxUSD: t.bigint().notNull(),
-  tBTC: t.bigint().notNull(),
-  WBTC: t.bigint().notNull(),
-}));
-
-// Current user deposits in SP, each column stores the current USDaf amount in the SP as contributed by user
-export const CurrentSpDepositorsBalances = onchainTable(
-  "current_sp_depositors_balances",
+/**
+ * A position held through a yield vault, denominated in that vault's SHARES.
+ * Shares are not interchangeable with LP tokens -- converting needs the
+ * vault's pricePerShare at read time -- so they are kept apart from
+ * PoolPosition.balance rather than summed into it.
+ */
+export const PoolWrapperPosition = onchainTable(
+  "pool_wrapper_position",
   (t) => ({
-    depositor: t.hex().primaryKey(),
-    lastUpdated: t.bigint().notNull(), // actual block ts
-    ysyBOLD: t.bigint().notNull().default(0n),
-    scrvUSD: t.bigint().notNull().default(0n),
-    sUSDS: t.bigint().notNull().default(0n),
-    sfrxUSD: t.bigint().notNull().default(0n),
-    tBTC: t.bigint().notNull().default(0n),
-    WBTC: t.bigint().notNull().default(0n),
+    pool: t.text().notNull(),
+    depositor: t.hex().notNull(),
+    /** Wrapper family: "yearn" or "beefy". */
+    wrapper: t.text().notNull(),
+    shares: t.bigint().notNull().default(0n),
+  }),
+  (table) => ({
+    pk: primaryKey({ columns: [table.pool, table.depositor, table.wrapper] }),
   }),
 );
 
-// Current USDaf LP balances for each depositor
-export const UsdafLpBalance = onchainTable("usdaf_lp_balance", (t) => ({
-  depositor: t.hex().primaryKey(),
-  balance: t.bigint().notNull().default(0n),
-  yvaultShares: t.bigint().notNull().default(0n),
-  beefyShares: t.bigint().notNull().default(0n),
+/** Pendle LP, held directly or through Penpie, StakeDAO or Equilibria. */
+export const PendleLpPosition = onchainTable(
+  "pendle_lp_position",
+  (t) => ({
+    market: t.hex().notNull(),
+    depositor: t.hex().notNull(),
+    balance: t.bigint().notNull().default(0n),
+  }),
+  (table) => ({
+    pk: primaryKey({ columns: [table.market, table.depositor] }),
+  }),
+);
+
+/**
+ * Booster contracts discovered from factory events, keyed by Pendle market.
+ * Discovering these rather than hardcoding them means a new booster pool is
+ * picked up without a code change.
+ */
+export const PendleBooster = onchainTable("pendle_booster", (t) => ({
+  market: t.hex().primaryKey(),
+  stakedaoStakingToken: t.hex(),
+  stakedaoGauge: t.hex(),
+  penpieReceiptToken: t.hex(),
+  eqbPoolId: t.bigint(),
 }));
 
-// Current afCVX LP balances for each depositor
-export const AfcvxLpBalance = onchainTable("afcvx_lp_balance", (t) => ({
-  depositor: t.hex().primaryKey(),
-  balance: t.bigint().notNull().default(0n),
-  yvaultShares: t.bigint().notNull().default(0n),
+/**
+ * Convex routes f(x) gauge deposits through a per-user vault proxy, so the
+ * gauge's token holder is the proxy, not the user. This maps it back.
+ */
+export const ConvexFxnVault = onchainTable("convex_fxn_vault", (t) => ({
+  vault: t.hex().primaryKey(),
+  user: t.hex().notNull(),
+  transactionHash: t.hex().notNull(),
 }));
 
-// afCVX holder balance
+/** Lending-market position, denominated in eVault shares. */
+export const EulerPosition = onchainTable(
+  "euler_position",
+  (t) => ({
+    /** Underlying asset symbol: "USDC", "USDaf" or "USDT". */
+    market: t.text().notNull(),
+    depositor: t.hex().notNull(),
+    shares: t.bigint().notNull().default(0n),
+  }),
+  (table) => ({
+    pk: primaryKey({ columns: [table.market, table.depositor] }),
+  }),
+);
+
+// ---------------------------------------------------------------------------
+// Token balances
+// ---------------------------------------------------------------------------
+
+/** afCVX held directly, not as part of an LP position. */
 export const AfcvxBalance = onchainTable("afcvx_balance", (t) => ({
   depositor: t.hex().primaryKey(),
   balance: t.bigint().notNull().default(0n),
 }));
 
-// sUSDaf holder balance
+/** sUSDaf vault shares. */
 export const SusdafBalance = onchainTable("susdaf_balance", (t) => ({
   depositor: t.hex().primaryKey(),
   balance: t.bigint().notNull().default(0n),
 }));
 
-// veASF locks
-export const VeasfLocks = onchainTable("veasf_locks", (t) => ({
+// ---------------------------------------------------------------------------
+// Stability Pool
+// ---------------------------------------------------------------------------
+
+/** Current USDaf held by each branch's Stability Pool. */
+export const SpBalance = onchainTable("sp_balance", (t) => ({
+  branch: t.text().primaryKey(),
+  amount: t.bigint().notNull().default(0n),
+  /** Block timestamp of the last change, not rounded to a day. */
+  lastUpdated: t.bigint().notNull(),
+}));
+
+/**
+ * End-of-day USDaf held by each branch's Stability Pool. A row exists only for
+ * days on which the balance changed, so consumers plotting a series must
+ * forward-fill.
+ */
+export const SpBalanceDaily = onchainTable(
+  "sp_balance_daily",
+  (t) => ({
+    day: t.bigint().notNull().$type<Day>(),
+    branch: t.text().notNull(),
+    amount: t.bigint().notNull(),
+  }),
+  (table) => ({
+    pk: primaryKey({ columns: [table.day, table.branch] }),
+  }),
+);
+
+/**
+ * Daily rewards accruing to each Stability Pool. `kind` is "interest" for
+ * USDaf interest minted to the pool, or "liquidation" for collateral received
+ * when the pool absorbs a liquidated trove's debt. The two are denominated in
+ * different assets: interest in USDaf, liquidation in branch collateral.
+ *
+ * Together with SpBalanceDaily and CollateralPrice, these are the inputs to
+ * Stability Pool APY.
+ */
+export const SpReward = onchainTable(
+  "sp_reward",
+  (t) => ({
+    day: t.bigint().notNull().$type<Day>(),
+    branch: t.text().notNull(),
+    kind: t.text().notNull(),
+    amount: t.bigint().notNull().default(0n),
+  }),
+  (table) => ({
+    pk: primaryKey({ columns: [table.day, table.branch, table.kind] }),
+  }),
+);
+
+/**
+ * Current USDaf each depositor has in each Stability Pool.
+ *
+ * A depositor's balance is not simply the sum of their top-ups and
+ * withdrawals: liquidations burn deposits to absorb debt, and unclaimed yield
+ * compounds back in. Both are applied here from the same event.
+ */
+export const SpDeposit = onchainTable(
+  "sp_deposit",
+  (t) => ({
+    branch: t.text().notNull(),
+    depositor: t.hex().notNull(),
+    amount: t.bigint().notNull().default(0n),
+    lastUpdated: t.bigint().notNull(),
+  }),
+  (table) => ({
+    pk: primaryKey({ columns: [table.branch, table.depositor] }),
+  }),
+);
+
+// ---------------------------------------------------------------------------
+// Prices
+// ---------------------------------------------------------------------------
+
+/**
+ * Daily collateral price in USD, scaled to 18 decimals.
+ *
+ * Previously stored as a 32-bit float, which carries about seven significant
+ * digits -- enough to lose cents on a BTC-denominated collateral.
+ */
+export const CollateralPrice = onchainTable(
+  "collateral_price",
+  (t) => ({
+    day: t.bigint().notNull().$type<Day>(),
+    branch: t.text().notNull(),
+    /** USD price, 18 decimals. */
+    price: t.bigint().notNull(),
+  }),
+  (table) => ({
+    pk: primaryKey({ columns: [table.day, table.branch] }),
+  }),
+);
+
+// ---------------------------------------------------------------------------
+// Troves
+// ---------------------------------------------------------------------------
+
+/**
+ * A trove-affecting operation, with leverage attributed.
+ *
+ * `ownerCollChange` and `leveragedCollChange` split the collateral movement
+ * into the portion the owner supplied and the portion borrowed via the flash
+ * -loan zapper. The event alone cannot distinguish them; see
+ * src/indexing/leverage.ts.
+ */
+export const TroveOperation = onchainTable("trove_operation", (t) => ({
+  id: t.text().primaryKey(),
+  timestamp: t.bigint().notNull(),
+  blockNumber: t.bigint().notNull(),
+  transactionHash: t.hex().notNull(),
+  branch: t.text().notNull(),
+  troveId: t.bigint().notNull(),
+  /** Liquity v2 Operation enum; see src/config/troves.ts. */
+  operation: t.integer().notNull(),
+  annualInterestRate: t.bigint().notNull(),
+  debtIncreaseFromRedist: t.bigint().notNull(),
+  debtIncreaseFromUpfrontFee: t.bigint().notNull(),
+  debtChangeFromOperation: t.bigint().notNull(),
+  collIncreaseFromRedist: t.bigint().notNull(),
+  collChangeFromOperation: t.bigint().notNull(),
+  ownerCollChange: t.bigint().notNull(),
+  leveragedCollChange: t.bigint().notNull(),
+}));
+
+export const TroveUpdated = onchainTable("trove_updated", (t) => ({
+  id: t.text().primaryKey(),
+  timestamp: t.bigint().notNull(),
+  blockNumber: t.bigint().notNull(),
+  transactionHash: t.hex().notNull(),
+  branch: t.text().notNull(),
+  troveId: t.bigint().notNull(),
+  debt: t.bigint().notNull(),
+  coll: t.bigint().notNull(),
+  stake: t.bigint().notNull(),
+  annualInterestRate: t.bigint().notNull(),
+  snapshotOfTotalCollRedist: t.bigint().notNull(),
+  snapshotOfTotalDebtRedist: t.bigint().notNull(),
+  /** Branch totals and price at the time of the update. */
+  entireColl: t.bigint().notNull(),
+  entireDebt: t.bigint().notNull(),
+  price: t.bigint().notNull(),
+}));
+
+export const Redemption = onchainTable("redemption", (t) => ({
+  id: t.text().primaryKey(),
+  timestamp: t.bigint().notNull(),
+  blockNumber: t.bigint().notNull(),
+  transactionHash: t.hex().notNull(),
+  branch: t.text().notNull(),
+  attemptedBoldAmount: t.bigint().notNull(),
+  debtDecrease: t.bigint().notNull(),
+  collDecrease: t.bigint().notNull(),
+  /** Collateral retained as the redemption fee. */
+  collFee: t.bigint().notNull(),
+  price: t.bigint().notNull(),
+  redemptionPrice: t.bigint().notNull(),
+  entireColl: t.bigint().notNull(),
+  entireDebt: t.bigint().notNull(),
+}));
+
+// ---------------------------------------------------------------------------
+// veASF
+// ---------------------------------------------------------------------------
+
+/**
+ * veASF lock lifecycle events, one table per event type.
+ *
+ * Ids are derived from transaction hash, log index and position within a
+ * batched event rather than randomly generated, so re-indexing the same range
+ * produces the same rows.
+ */
+export const VeasfLock = onchainTable("veasf_lock", (t) => ({
   id: t.text().primaryKey(),
   account: t.hex().notNull(),
   amount: t.bigint().notNull(),
@@ -121,7 +314,7 @@ export const VeasfLockExtended = onchainTable("veasf_lock_extended", (t) => ({
   transactionHash: t.hex().notNull(),
 }));
 
-export const VeasfLocksFrozen = onchainTable("veasf_locks_frozen", (t) => ({
+export const VeasfLockFrozen = onchainTable("veasf_lock_frozen", (t) => ({
   id: t.text().primaryKey(),
   account: t.hex().notNull(),
   amount: t.bigint().notNull(),
@@ -135,107 +328,4 @@ export const VeasfLockUnfrozen = onchainTable("veasf_lock_unfrozen", (t) => ({
   amount: t.bigint().notNull(),
   timestamp: t.bigint().notNull(),
   transactionHash: t.hex().notNull(),
-}));
-
-// Defi Stable Avengers Convex vault mapping
-export const DsaLpConvexVaultMapping = onchainTable(
-  "dsa_lp_convex_vault_mapping",
-  (t) => ({
-    vault: t.hex().primaryKey(),
-    user: t.hex().notNull(),
-    transactionHash: t.hex().notNull(), // tx that created the vault
-  }),
-);
-
-export const DsaLpBalance = onchainTable("dsa_lp_balance", (t) => ({
-  depositor: t.hex().primaryKey(),
-  balance: t.bigint().notNull().default(0n),
-}));
-
-export const PendleLpBalance = onchainTable("pendle_lp_balance", (t) => ({
-  id: t.text().primaryKey(),
-  balance: t.bigint().notNull().default(0n),
-}));
-
-export const PendleBooster = onchainTable("pendle_booster", (t) => ({
-  market: t.hex().primaryKey(),
-  stakedaoStakingToken: t.hex(),
-  stakedaoGauge: t.hex(),
-  penpieReceiptToken: t.hex(),
-  eqbPoolId: t.bigint(),
-}));
-
-// Euler Frontier Asym
-// balances in eVault shares
-export const EulerFrontierBalance = onchainTable(
-  "euler_frontier_balance",
-  (t) => ({
-    depositor: t.hex().primaryKey(),
-    usdcShares: t.bigint().notNull().default(0n),
-    usdafShares: t.bigint().notNull().default(0n),
-    usdtShares: t.bigint().notNull().default(0n),
-  }),
-);
-
-// Redemption
-export const Redemption = onchainTable("redemption", (t) => ({
-  id: t.text().primaryKey(),
-  timestamp: t.bigint().notNull(),
-  transactionHash: t.hex().notNull(),
-  troveManager: t.hex().notNull(),
-  attemptedBoldAmount: t.bigint().notNull(),
-  debtDecrease: t.bigint().notNull(),
-  collDecrease: t.bigint().notNull(),
-  price: t.bigint().notNull(),
-  redemptionPrice: t.bigint().notNull(),
-  entireColl: t.bigint().notNull(),
-  entireDebt: t.bigint().notNull(),
-}));
-
-// TroveUpdated
-export const TroveUpdated = onchainTable("trove_updated", (t) => ({
-  id: t.text().primaryKey(),
-  timestamp: t.bigint().notNull(),
-  transactionHash: t.hex().notNull(),
-  troveManager: t.hex().notNull(),
-  troveId: t.bigint().notNull(),
-  debt: t.bigint().notNull(),
-  coll: t.bigint().notNull(),
-  stake: t.bigint().notNull(),
-  annualInterestRate: t.bigint().notNull(),
-  entireColl: t.bigint().notNull(),
-  entireDebt: t.bigint().notNull(),
-  price: t.bigint().notNull(),
-}));
-
-// TroveOperation
-export const TroveOperation = onchainTable("trove_operation", (t) => ({
-  id: t.text().primaryKey(),
-  timestamp: t.bigint().notNull(),
-  transactionHash: t.hex().notNull(),
-  troveManager: t.hex().notNull(),
-  troveId: t.bigint().notNull(),
-  op: t.integer().notNull(),
-  annualInterestRate: t.bigint().notNull(),
-  debtIncreaseFromRedist: t.bigint().notNull(),
-  debtIncreaseFromUpfrontFee: t.bigint().notNull(),
-  debtChangeFromOperation: t.bigint().notNull(),
-  collIncreaseFromRedist: t.bigint().notNull(),
-  collChangeFromOperation: t.bigint().notNull(),
-  ownerCollChange: t.bigint().notNull(),
-  leveragedCollChange: t.bigint().notNull(),
-}));
-
-// Current LQTYFORKS LP balances for each depositor
-export const LqtyforksLpBalance = onchainTable("lqtyforks_lp_balance", (t) => ({
-  depositor: t.hex().primaryKey(),
-  balance: t.bigint().notNull().default(0n),
-  yvaultShares: t.bigint().notNull().default(0n),
-}));
-
-// Current FraxAf LP balances for each depositor
-export const FraxAfLpBalance = onchainTable("fraxaf_lp_balance", (t) => ({
-  depositor: t.hex().primaryKey(),
-  balance: t.bigint().notNull().default(0n),
-  yvaultShares: t.bigint().notNull().default(0n),
 }));

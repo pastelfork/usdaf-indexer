@@ -1,19 +1,9 @@
-// Import all event handlers - they register themselves with ponder when imported
-import "./handlers/prices";
+// Importing a handler module registers its event handlers with Ponder.
+import "./handlers/positions";
+import "./handlers/pendle";
 import "./handlers/stabilityPool";
-import "./handlers/liquidation";
-import "./handlers/convex";
-import "./handlers/usdafLpBalance";
-import "./handlers/afcvxLpBalance";
-import "./handlers/afcvxBalance";
-import "./handlers/susdafBalance";
-import "./handlers/veasfLocks";
-import "./handlers/dsaLpBalance";
-import "./handlers/pendleLpBalances";
-import "./handlers/eulerFrontierBalance";
 import "./handlers/troveManager";
-import "./handlers/lqtyforksLpBalance";
-import "./handlers/fraxAfLpBalance";
-
-// Re-export utility functions for use in other modules if needed
-export { getStartOfDayUTC } from "./utils/dateUtils";
+import "./handlers/prices";
+import "./handlers/euler";
+import "./handlers/tokenBalances";
+import "./handlers/veasfLocks";

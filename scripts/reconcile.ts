@@ -7,13 +7,17 @@
  * from mainnet through the same rules the handlers use, then compares the
  * result against on-chain balanceOf for every address it saw.
  *
- * A mismatch means the handler rules are wrong. Because the rules differ per
- * wrapper family in ways that are easy to get subtly wrong (see WrapperKind),
- * this is the check that makes refactoring them safe.
+ * The rules here are written independently of the handlers rather than shared
+ * with them. That is deliberate: a check that calls the same code it is
+ * checking can only prove self-consistency. An independent implementation
+ * disagreeing with on-chain state is what caught the Convex attribution bug,
+ * and it is what makes refactoring the handlers safe.
  *
  *   pnpm reconcile             # every pool
  *   pnpm reconcile scrvusd-usdaf
  */
+
+import type { Address, PublicClient } from "viem";
 import {
   createPublicClient,
   getAddress,
@@ -21,7 +25,6 @@ import {
   parseAbiItem,
   zeroAddress,
 } from "viem";
-import type { Address, PublicClient } from "viem";
 import { mainnet } from "viem/chains";
 import { POOLS, type Pool, type Wrapper } from "../src/config/pools";
 
@@ -51,14 +54,21 @@ const REWARD_WITHDRAWN = parseAbiItem(
 const BALANCE_OF = parseAbiItem(
   "function balanceOf(address) view returns (uint256)",
 );
-const POOL_INFO = parseAbiItem(
-  "function poolInfo(uint256) view returns (address lptoken, address token, address gauge, address crvRewards, address stash, bool shutdown)",
-);
+
+/**
+ * A decoded log. Providers return these untyped from a dynamic event filter,
+ * so they are narrowed once here rather than at each use.
+ */
+type DecodedLog = {
+  blockNumber: bigint;
+  logIndex: number;
+  args: Record<string, unknown>;
+};
 
 /** Fetch logs over a wide range, halving on provider range limits. */
 async function getLogs<T extends { fromBlock: bigint; toBlock: bigint }>(
   params: T & Record<string, unknown>,
-): Promise<Array<Record<string, any>>> {
+): Promise<DecodedLog[]> {
   try {
     return (await client.getLogs(params as never)) as never;
   } catch (error) {
@@ -97,13 +107,13 @@ async function replaySource(
 
   type Ev = { b: bigint; i: number; run: (l: Ledger) => void };
   const events: Ev[] = transfers.map((log) => {
-    const a = log.args as Record<string, unknown>;
+    const a = log.args;
     const from = getAddress((a.from ?? a._from) as string);
     const to = getAddress((a.to ?? a._to) as string);
     const value = (a.value ?? a._value) as bigint;
     return {
-      b: log.blockNumber as bigint,
-      i: log.logIndex as number,
+      b: log.blockNumber,
+      i: log.logIndex,
       run: (ledger) => {
         // The staking token's own burns are the gauge unwinding itself, not a
         // user exit; counting them would debit an address that never held.
@@ -126,12 +136,16 @@ async function replaySource(
       toBlock: head,
     });
     for (const log of withdraws) {
-      const a = log.args as Record<string, unknown>;
+      const a = log.args;
       events.push({
-        b: log.blockNumber as bigint,
-        i: log.logIndex as number,
+        b: log.blockNumber,
+        i: log.logIndex,
         run: (ledger) =>
-          credit(ledger, getAddress(a.provider as string), -(a.value as bigint)),
+          credit(
+            ledger,
+            getAddress(a.provider as string),
+            -(a.value as bigint),
+          ),
       });
     }
   }
@@ -158,16 +172,31 @@ async function replayConvexReceipt(
   head: bigint,
 ): Promise<Ledger> {
   const [transfers, staked, withdrawn] = await Promise.all([
-    getLogs({ address: receipt, event: TRANSFER_FROM_TO, fromBlock: startBlock, toBlock: head }),
-    getLogs({ address: rewards, event: REWARD_STAKED, fromBlock: startBlock, toBlock: head }),
-    getLogs({ address: rewards, event: REWARD_WITHDRAWN, fromBlock: startBlock, toBlock: head }),
+    getLogs({
+      address: receipt,
+      event: TRANSFER_FROM_TO,
+      fromBlock: startBlock,
+      toBlock: head,
+    }),
+    getLogs({
+      address: rewards,
+      event: REWARD_STAKED,
+      fromBlock: startBlock,
+      toBlock: head,
+    }),
+    getLogs({
+      address: rewards,
+      event: REWARD_WITHDRAWN,
+      fromBlock: startBlock,
+      toBlock: head,
+    }),
   ]);
 
   type Ev = { b: bigint; i: number; run: (l: Ledger) => void };
   const events: Ev[] = [
     ...transfers.map((l) => ({
-      b: l.blockNumber as bigint,
-      i: l.logIndex as number,
+      b: l.blockNumber,
+      i: l.logIndex,
       run: (ledger: Ledger) => {
         const from = getAddress(l.args.from as string);
         const to = getAddress(l.args.to as string);
@@ -177,16 +206,24 @@ async function replayConvexReceipt(
       },
     })),
     ...staked.map((l) => ({
-      b: l.blockNumber as bigint,
-      i: l.logIndex as number,
+      b: l.blockNumber,
+      i: l.logIndex,
       run: (ledger: Ledger) =>
-        credit(ledger, getAddress(l.args.user as string), l.args.amount as bigint),
+        credit(
+          ledger,
+          getAddress(l.args.user as string),
+          l.args.amount as bigint,
+        ),
     })),
     ...withdrawn.map((l) => ({
-      b: l.blockNumber as bigint,
-      i: l.logIndex as number,
+      b: l.blockNumber,
+      i: l.logIndex,
       run: (ledger: Ledger) =>
-        credit(ledger, getAddress(l.args.user as string), -(l.args.amount as bigint)),
+        credit(
+          ledger,
+          getAddress(l.args.user as string),
+          -(l.args.amount as bigint),
+        ),
     })),
   ];
   events.sort((x, y) => (x.b === y.b ? x.i - y.i : x.b < y.b ? -1 : 1));
@@ -196,7 +233,9 @@ async function replayConvexReceipt(
 }
 
 async function reconcilePool(pool: Pool, head: bigint) {
-  console.log(`\n${"=".repeat(72)}\n${pool.label}  [${pool.id}]\n${"=".repeat(72)}`);
+  console.log(
+    `\n${"=".repeat(72)}\n${pool.label}  [${pool.id}]\n${"=".repeat(72)}`,
+  );
 
   // Only LP-denominated sources are comparable; vault shares are a different
   // unit and are reconciled against their own vault, not the LP token.
@@ -224,18 +263,17 @@ async function reconcilePool(pool: Pool, head: bigint) {
   for (const w of pool.wrappers) {
     if (w.unit !== "lp") continue;
     if (w.kind === "convex") {
-      const info = (await client.readContract({
-        address: w.address,
-        abi: [POOL_INFO],
-        functionName: "poolInfo",
-        args: [BigInt(w.pid as number)],
-      })) as readonly unknown[];
-      const receipt = getAddress(info[1] as string);
-      const rewards = getAddress(info[3] as string);
+      const receipt = w.receipt as Address;
+      const rewards = w.rewards as Address;
       sources.push({
         name: `convex pid ${w.pid}`,
         address: receipt,
-        ledger: await replayConvexReceipt(receipt, rewards, BigInt(w.startBlock), head),
+        ledger: await replayConvexReceipt(
+          receipt,
+          rewards,
+          BigInt(w.startBlock),
+          head,
+        ),
         onchainAt: [receipt, rewards],
       });
     } else if (w.kind === "fxnGauge") {

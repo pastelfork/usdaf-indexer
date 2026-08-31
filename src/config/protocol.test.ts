@@ -1,12 +1,12 @@
-import { describe, expect, it } from "vitest";
 import { getAddress } from "viem";
+import { describe, expect, it } from "vitest";
 import {
-  BRANCHES,
   BRANCH_SYMBOLS,
-  STABILITY_POOLS,
-  TROVE_MANAGERS,
+  BRANCHES,
   branchForStabilityPool,
   branchForTroveManager,
+  STABILITY_POOLS,
+  TROVE_MANAGERS,
 } from "./protocol";
 
 describe("branch table", () => {
@@ -70,9 +70,8 @@ describe("branch resolution", () => {
     // spellings of the same address.
     const branch = BRANCHES[0];
     expect(
-      branchForTroveManager(
-        branch.troveManager.toLowerCase() as `0x${string}`,
-      ).symbol,
+      branchForTroveManager(branch.troveManager.toLowerCase() as `0x${string}`)
+        .symbol,
     ).toBe(branch.symbol);
   });
 

@@ -1,127 +1,145 @@
+import type { Context } from "ponder:registry";
 import { ponder } from "ponder:registry";
-import {
-  CurrentSpDepositorsBalances,
-  CurrentSpUsdafBalances,
-  InterestRewards,
-  SpUsdafBalances,
-} from "ponder:schema";
+import { SpBalance, SpBalanceDaily, SpDeposit, SpReward } from "ponder:schema";
 import { getAddress, zeroAddress } from "viem";
-import { spToColumn } from "../mappings";
-import { getStartOfDayUTC } from "../utils/dateUtils";
+import {
+  branchForStabilityPool,
+  branchForTroveManager,
+  maybeBranchForStabilityPool,
+} from "../config/protocol";
+import { applyDepositOperation } from "../indexing/stabilityPool";
+import { startOfDayUTC } from "../lib/time";
 
-// USDaf Transfer events
-// Tracks interest minted to SP and SP balances delta
+/**
+ * Stability Pool accounting: pool balances, the rewards that accrue to them,
+ * and each depositor's share.
+ *
+ * Together these are the inputs to Stability Pool APY -- the metric the
+ * indexer was originally built to produce.
+ */
+
+/** Record the pool's new balance as both current state and end-of-day state. */
+async function recordBalance(
+  db: Context["db"],
+  branch: string,
+  delta: bigint,
+  blockTimestamp: bigint,
+): Promise<void> {
+  const balance = await db
+    .insert(SpBalance)
+    .values({ branch, amount: delta, lastUpdated: blockTimestamp })
+    .onConflictDoUpdate((row) => ({
+      amount: row.amount + delta,
+      lastUpdated: blockTimestamp,
+    }));
+
+  // The daily row always holds the latest balance seen that day, so after the
+  // day's last event it is the end-of-day balance. Days with no transfers get
+  // no row at all, so a consumer plotting a series must forward-fill.
+  await db
+    .insert(SpBalanceDaily)
+    .values({
+      day: startOfDayUTC(blockTimestamp),
+      branch,
+      amount: balance.amount,
+    })
+    .onConflictDoUpdate({ amount: balance.amount });
+}
+
+/**
+ * USDaf transfers touching a Stability Pool.
+ *
+ * A mint straight into a pool is interest; the protocol has no other reason to
+ * mint to that address. Any other transfer in or out just moves the balance.
+ */
 ponder.on("USDaf:Transfer", async ({ event, context }) => {
-  const timestamp = getStartOfDayUTC(Number(event.block.timestamp));
   const from = getAddress(event.args.from);
   const to = getAddress(event.args.to);
+  const value = event.args.value;
+  if (value === 0n) return;
 
-  // case if interest minted to SP
-  if (from === zeroAddress && Object.hasOwn(spToColumn, to)) {
-    const column = spToColumn[to as keyof typeof spToColumn];
-    // Insert or update the correct column in InterestRewards
-    await context.db
-      .insert(InterestRewards)
-      .values({
-        timestamp: BigInt(timestamp),
-        [column]: event.args.value,
-      })
-      .onConflictDoUpdate((row) => ({
-        // Add the new value to the existing value for the correct column
-        [column]: row[column] + event.args.value,
-      }));
+  const toBranch = maybeBranchForStabilityPool(to);
+  const fromBranch = maybeBranchForStabilityPool(from);
+  if (toBranch === undefined && fromBranch === undefined) return;
+
+  if (toBranch !== undefined) {
+    if (from === zeroAddress) {
+      await context.db
+        .insert(SpReward)
+        .values({
+          day: startOfDayUTC(event.block.timestamp),
+          branch: toBranch.symbol,
+          kind: "interest",
+          amount: value,
+        })
+        .onConflictDoUpdate((row) => ({ amount: row.amount + value }));
+    }
+    await recordBalance(
+      context.db,
+      toBranch.symbol,
+      value,
+      event.block.timestamp,
+    );
   }
 
-  // case if USDaf trasnferred to SP
-  if (Object.hasOwn(spToColumn, to)) {
-    const column = spToColumn[to as keyof typeof spToColumn];
-    // first we add to the running balances of SP
-    const currentSpUsdafBalances = await context.db
-      .insert(CurrentSpUsdafBalances)
-      .values({
-        id: zeroAddress,
-        lastUpdated: event.block.timestamp, // actual block ts
-        [column]: event.args.value,
-      }) // the insert operation should only get hit once because we only have 1 row in this table
-      .onConflictDoUpdate((row) => ({
-        lastUpdated: event.block.timestamp,
-        // Add the new value to the existing value for the correct column
-        [column]: row[column] + event.args.value,
-      }));
-    // then we modify the daily balances table
-    await context.db
-      .insert(SpUsdafBalances)
-      .values({
-        timestamp: BigInt(timestamp),
-        ysyBOLD: currentSpUsdafBalances.ysyBOLD,
-        scrvUSD: currentSpUsdafBalances.scrvUSD,
-        sUSDS: currentSpUsdafBalances.sUSDS,
-        sfrxUSD: currentSpUsdafBalances.sfrxUSD,
-        tBTC: currentSpUsdafBalances.tBTC,
-        WBTC: currentSpUsdafBalances.WBTC,
-      }) // if row does not exist for this day, create it
-      .onConflictDoUpdate({
-        ysyBOLD: currentSpUsdafBalances.ysyBOLD,
-        scrvUSD: currentSpUsdafBalances.scrvUSD,
-        sUSDS: currentSpUsdafBalances.sUSDS,
-        sfrxUSD: currentSpUsdafBalances.sfrxUSD,
-        tBTC: currentSpUsdafBalances.tBTC,
-        WBTC: currentSpUsdafBalances.WBTC,
-      }); // if row exists, update with latest balances
-  }
-
-  // case if USDaf transferred from SP
-  if (Object.hasOwn(spToColumn, from)) {
-    const column = spToColumn[from as keyof typeof spToColumn];
-    // first we subtract from the running balances of SP
-    const currentSpUsdafBalances = await context.db
-      .update(CurrentSpUsdafBalances, { id: zeroAddress })
-      .set((row) => ({
-        lastUpdated: event.block.timestamp,
-        // Subtract the new value from the existing value for the correct column
-        [column]: ((row as any)[column] ?? 0n) - event.args.value,
-      }));
-    // then we modify the daily balances table
-    await context.db
-      .insert(SpUsdafBalances)
-      .values({
-        timestamp: BigInt(timestamp),
-        ysyBOLD: currentSpUsdafBalances.ysyBOLD,
-        scrvUSD: currentSpUsdafBalances.scrvUSD,
-        sUSDS: currentSpUsdafBalances.sUSDS,
-        sfrxUSD: currentSpUsdafBalances.sfrxUSD,
-        tBTC: currentSpUsdafBalances.tBTC,
-        WBTC: currentSpUsdafBalances.WBTC,
-      })
-      .onConflictDoUpdate({
-        ysyBOLD: currentSpUsdafBalances.ysyBOLD,
-        scrvUSD: currentSpUsdafBalances.scrvUSD,
-        sUSDS: currentSpUsdafBalances.sUSDS,
-        sfrxUSD: currentSpUsdafBalances.sfrxUSD,
-        tBTC: currentSpUsdafBalances.tBTC,
-        WBTC: currentSpUsdafBalances.WBTC,
-      });
+  if (fromBranch !== undefined) {
+    await recordBalance(
+      context.db,
+      fromBranch.symbol,
+      -value,
+      event.block.timestamp,
+    );
   }
 });
 
-// SP Deposit/Withdraw events
-// Tracks user contributions
+/**
+ * Collateral paid to a Stability Pool for absorbing a liquidated trove's debt.
+ * Denominated in the branch's collateral, not USDaf.
+ */
+ponder.on("TroveManager:Liquidation", async ({ event, context }) => {
+  const branch = branchForTroveManager(event.log.address);
+  const amount = event.args._collSentToSP;
+  await context.db
+    .insert(SpReward)
+    .values({
+      day: startOfDayUTC(event.block.timestamp),
+      branch: branch.symbol,
+      kind: "liquidation",
+      amount,
+    })
+    .onConflictDoUpdate((row) => ({ amount: row.amount + amount }));
+});
+
+/**
+ * A depositor's position after any Stability Pool operation.
+ *
+ * The event reports the deposit burned by liquidations and the yield accrued
+ * since the depositor's last operation, both of which move the balance without
+ * the depositor acting. See src/indexing/stabilityPool.ts.
+ */
 ponder.on("StabilityPool:DepositOperation", async ({ event, context }) => {
-  const sp = getAddress(event.log.address);
-  const column = spToColumn[sp as keyof typeof spToColumn];
+  const branch = branchForStabilityPool(event.log.address);
+  const depositor = getAddress(event.args._depositor);
+
+  const existing = await context.db.find(SpDeposit, {
+    branch: branch.symbol,
+    depositor,
+  });
+
+  const amount = applyDepositOperation(existing?.amount ?? 0n, {
+    depositLossSinceLastOperation: event.args._depositLossSinceLastOperation,
+    topUpOrWithdrawal: event.args._topUpOrWithdrawal,
+    yieldGainSinceLastOperation: event.args._yieldGainSinceLastOperation,
+    yieldGainClaimed: event.args._yieldGainClaimed,
+  });
 
   await context.db
-    .insert(CurrentSpDepositorsBalances)
+    .insert(SpDeposit)
     .values({
-      depositor: getAddress(event.args._depositor),
+      branch: branch.symbol,
+      depositor,
+      amount,
       lastUpdated: event.block.timestamp,
-      [column]: event.args._topUpOrWithdrawal,
     })
-    .onConflictDoUpdate((row) => ({
-      lastUpdated: event.block.timestamp,
-      [column]:
-        row[column] + event.args._topUpOrWithdrawal < 0n // negative if withdrawing deposits + compounded yield
-          ? 0n
-          : row[column] + event.args._topUpOrWithdrawal,
-    }));
+    .onConflictDoUpdate({ amount, lastUpdated: event.block.timestamp });
 });

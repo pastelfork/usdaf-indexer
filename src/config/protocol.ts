@@ -143,3 +143,37 @@ export const branchForTroveManager = (address: Address): Branch =>
 
 export const branchForStabilityPool = (address: Address): Branch =>
   resolve(byStabilityPool, address, "StabilityPool");
+
+/**
+ * Non-throwing lookup, for event streams that include addresses which are
+ * legitimately not Stability Pools -- every USDaf transfer, for instance.
+ */
+export const maybeBranchForStabilityPool = (
+  address: Address,
+): Branch | undefined => byStabilityPool.get(getAddress(address));
+
+/**
+ * Euler lending markets in the Asymmetry frontier. Positions are denominated
+ * in eVault shares; converting to assets needs the vault's exchange rate at
+ * read time.
+ */
+export const EULER_MARKETS = [
+  { symbol: "USDC", vault: "0x477d7feE2d9dca0bA8F7CbEAa7da219b5bb2d1a7" },
+  { symbol: "USDaf", vault: "0x46DEA62E4D631ce3FaC68ECeC2b1C4bA1500075A" },
+  { symbol: "USDT", vault: "0x51147D1af05AEb441dE62db292f46580084c8380" },
+] as const satisfies readonly { symbol: string; vault: Address }[];
+
+export const EULER_VAULTS = EULER_MARKETS.map((m) => m.vault);
+
+const eulerBySite = new Map(
+  EULER_MARKETS.map((m) => [getAddress(m.vault), m.symbol] as const),
+);
+
+/** Resolve the market symbol for an Euler vault address. */
+export function eulerMarketFor(address: Address): string {
+  const symbol = eulerBySite.get(getAddress(address));
+  if (symbol === undefined) {
+    throw new Error(`No Euler market configured for vault ${address}`);
+  }
+  return symbol;
+}

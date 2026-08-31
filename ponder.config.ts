@@ -4,7 +4,7 @@ import { AfCvxImplAbi } from "./abis/AfCvxImplAbi";
 import { AfCvxProxyAbi } from "./abis/AfCvxProxyAbi";
 import { BeefyVaultV7ImplAbi } from "./abis/BeefyVaultV7ImplAbi";
 import { BeefyVaultV7ProxyAbi } from "./abis/BeefyVaultV7ProxyAbi";
-import { ConvexBoosterAbi } from "./abis/ConvexBoosterAbi";
+import { ConvexBaseRewardPoolAbi } from "./abis/ConvexBaseRewardPoolAbi";
 import { ConvexFxnPoolRegistryAbi } from "./abis/ConvexFxnPoolRegistryAbi";
 import { CurveLiquidityGaugeV6Abi } from "./abis/CurveLiquidityGaugeV6Abi";
 import { CurveStableSwapNgAbi } from "./abis/CurveStableSwapNgAbi";
@@ -27,19 +27,45 @@ import { TroveManagerAbi } from "./abis/TroveManagerAbi";
 import { USDafAbi } from "./abis/USDafAbi";
 import { YearnTokenVaultAbi } from "./abis/YearnTokenVaultAbi";
 import { YearnV3VaultAbi } from "./abis/YearnV3VaultAbi";
-import { STABILITY_POOLS, TROVE_MANAGERS } from "./src/config/protocol";
-import { markets } from "./src/pendleMarkets";
+import { env } from "./src/config/env";
+import { markets } from "./src/config/pendleMarkets";
+import {
+  BEEFY_VAULTS,
+  BEEFY_VAULTS_START,
+  CONVEX_RECEIPTS,
+  CONVEX_REWARD_POOLS,
+  CONVEX_START,
+  CURVE_GAUGES,
+  CURVE_GAUGES_START,
+  FXN_GAUGES,
+  FXN_GAUGES_START,
+  LP_TOKENS,
+  LP_TOKENS_START,
+  STAKEDAO_V1_GAUGES,
+  STAKEDAO_V1_GAUGES_START,
+  STAKEDAO_V2_VAULTS,
+  STAKEDAO_V2_VAULTS_START,
+  YEARN_VAULTS,
+  YEARN_VAULTS_START,
+} from "./src/config/pools";
+import {
+  EULER_VAULTS,
+  STABILITY_POOLS,
+  TROVE_MANAGERS,
+} from "./src/config/protocol";
 
 export default createConfig({
-  database: {
-    kind: "postgres",
-    connectionString: process.env.DATABASE_URL!,
-  },
+  // Without DATABASE_URL, Ponder falls back to an embedded PGlite database
+  // under .ponder/ -- convenient locally, but it does not survive a restart,
+  // so production must set it.
+  database: env.databaseUrl
+    ? { kind: "postgres", connectionString: env.databaseUrl }
+    : undefined,
   chains: {
     mainnet: {
       id: 1,
-      rpc: process.env.PONDER_RPC_URL_1!,
-      ws: process.env.PONDER_WS_RPC_URL_1!,
+      rpc: env.rpcUrl,
+      ws: env.wsRpcUrl,
     },
   },
   contracts: {
@@ -67,132 +93,93 @@ export default createConfig({
       address: "0xF119B5Aa93a7755b09952B3a88D04cdAf5329034",
       startBlock: 21018718,
     },
-    // external contracts
-    ScrvusdUsdafLp: {
+    // ---- Liquidity positions -------------------------------------------
+    // Contracts are grouped by wrapper family, not by pool: one entry covers
+    // every pool's contracts of that kind, and handlers resolve the pool from
+    // the log address via src/config/pools.ts. Adding a pool means adding its
+    // addresses to the registry, not adding contracts and handlers.
+
+    CurveLp: {
       chain: "mainnet",
       abi: CurveStableSwapNgAbi,
-      address: "0x3bE454C4391690ab4DDae3Fb987c8147b8Ecc08A",
-      startBlock: 22981417,
+      address: LP_TOKENS,
+      startBlock: LP_TOKENS_START,
     },
-    // Curve gauge
-    ScrvusdUsdafGauge: {
+    CurveGauge: {
       chain: "mainnet",
       abi: CurveLiquidityGaugeV6Abi,
-      address: "0x3e56EC9bD2992D9220eD615CEaeC59613cCac730",
-      startBlock: 22981423,
+      address: CURVE_GAUGES,
+      startBlock: CURVE_GAUGES_START,
     },
-    ConvexBooster: {
-      chain: "mainnet",
-      abi: ConvexBoosterAbi,
-      address: "0xF403C135812408BFbE8713b5A23a04b3D48AAE31",
-      startBlock: 20379293, // CVX-afCVX deployment block
-    },
-    // Stakedao gauge
-    ScrvusdUsdafSdGauge: {
+    StakeDaoV1Gauge: {
       chain: "mainnet",
       abi: StakeDaoLiquidityGaugeV4Abi,
-      address: "0xc9f278b4EeC0f7cD90c621d2f1432e5EE7F55738",
-      startBlock: 23089468,
+      address: STAKEDAO_V1_GAUGES,
+      startBlock: STAKEDAO_V1_GAUGES_START,
     },
-    // Stakedao v2 gauge
-    ScrvusdUsdafSdGaugeV2: {
+    StakeDaoV2Vault: {
       chain: "mainnet",
       abi: StakeDaoRewardVaultAbi,
-      address: "0xdC147Ba5aBD134f631A67190DEB97B7828B4aFB7",
-      startBlock: 23276535,
+      address: STAKEDAO_V2_VAULTS,
+      startBlock: STAKEDAO_V2_VAULTS_START,
     },
-    // Yearn Vault
-    ScrvusdUsdafYvault: {
+    // The cvxLP receipt token, not the Booster: the Booster's events name the
+    // caller, which for a router is not the position's owner.
+    ConvexReceipt: {
+      chain: "mainnet",
+      abi: Erc20Abi,
+      address: CONVEX_RECEIPTS,
+      startBlock: CONVEX_START,
+    },
+    ConvexRewardPool: {
+      chain: "mainnet",
+      abi: ConvexBaseRewardPoolAbi,
+      address: CONVEX_REWARD_POOLS,
+      startBlock: CONVEX_START,
+    },
+    YearnVault: {
       chain: "mainnet",
       abi: YearnTokenVaultAbi,
-      address: "0xe3Bf2D04cd3B6e74613D36368c7D21B2d6C26d72",
-      startBlock: 23034279,
+      address: YEARN_VAULTS,
+      startBlock: YEARN_VAULTS_START,
     },
-    ScrvusdUsdafBeefyVault: {
+    BeefyVault: {
       chain: "mainnet",
       abi: mergeAbis([BeefyVaultV7ProxyAbi, BeefyVaultV7ImplAbi]),
-      address: "0x5159B51CD1B72d3C6aD900B9C394E6B285017C42",
-      startBlock: 23438936,
+      address: BEEFY_VAULTS,
+      startBlock: BEEFY_VAULTS_START,
     },
-    // afCVX
+    FxnGauge: {
+      chain: "mainnet",
+      abi: mergeAbis([
+        SharedLiquidityGaugeProxyAbi,
+        SharedLiquidityGaugeImplAbi,
+      ]),
+      address: FXN_GAUGES,
+      startBlock: FXN_GAUGES_START,
+    },
+    ConvexFxnPoolRegistry: {
+      chain: "mainnet",
+      abi: ConvexFxnPoolRegistryAbi,
+      address: "0xdB95d646012bB87aC2E6CD63eAb2C42323c1F5AF",
+      startBlock: 23240176,
+    },
+
+    // ---- Standalone token balances --------------------------------------
     Afcvx: {
       chain: "mainnet",
       abi: mergeAbis([AfCvxProxyAbi, AfCvxImplAbi]),
       address: "0x8668a15b7b023Dc77B372a740FCb8939E15257Cf",
       startBlock: 19784027,
     },
-    CvxAfcvxLp: {
-      chain: "mainnet",
-      abi: CurveStableSwapNgAbi,
-      address: "0x7956FAd09a1D1C47550331E7f06bF7c7B7C2aF08",
-      startBlock: 20379393,
-    },
-    // Stakedao gauge
-    CvxAfcvxSdGauge: {
-      chain: "mainnet",
-      abi: StakeDaoLiquidityGaugeV4Abi,
-      address: "0xD47FC7704dc185feb5195416E16ae531eFa400A4",
-      startBlock: 21445720,
-    },
-    CvxAfcvxSdGaugeV2: {
-      chain: "mainnet",
-      abi: StakeDaoRewardVaultAbi,
-      address: "0x4cDab85fd47058Bd4487C0cb09Cfb90B7D14D114",
-      startBlock: 23276582,
-    },
-    // Curve gauge
-    CvxAfcvxGauge: {
-      chain: "mainnet",
-      abi: CurveLiquidityGaugeV6Abi,
-      address: "0x9755e37A291a37d8a0AB0828699A59b445477514",
-      startBlock: 20379532,
-    },
-    // Yearn vault
-    CvxAfcvxYvault: {
-      chain: "mainnet",
-      abi: YearnTokenVaultAbi,
-      address: "0x97aae86E5efC305f2189f78B5C7e9Dac1249c379",
-      startBlock: 22391253,
-    },
-    // sUSDaf
     Susdaf: {
       chain: "mainnet",
       abi: YearnV3VaultAbi,
       address: "0x89E93172AEF8261Db8437b90c3dCb61545a05317",
       startBlock: 22978001,
     },
-    // Defi Stable Avengers Pool
-    DsaLp: {
-      chain: "mainnet",
-      abi: CurveStableSwapNgAbi,
-      address: "0x8B878AFE454e31CF0A79c6D7cf2f077DD286C12f",
-      startBlock: 23240176,
-    },
-    // Defi Stable Avengers Pool FXN gauge
-    DsaFxnGauge: {
-      chain: "mainnet",
-      abi: mergeAbis([
-        SharedLiquidityGaugeProxyAbi,
-        SharedLiquidityGaugeImplAbi,
-      ]),
-      address: "0xE534E5e86382d64133ecd6b7f717C69BEC8B40CA",
-      startBlock: 23287332,
-    },
-    // Convex FXN pool registry
-    ConvexFxnPoolRegistry: {
-      chain: "mainnet",
-      abi: ConvexFxnPoolRegistryAbi,
-      address: "0xdB95d646012bB87aC2E6CD63eAb2C42323c1F5AF",
-      startBlock: 23240176, // DsaLp deployment block
-    },
-    // Curve gauge
-    DsaLpGauge: {
-      chain: "mainnet",
-      abi: CurveLiquidityGaugeV6Abi,
-      address: "0xb91cE18be6e3c04a8D22E350551e4313dE23527d",
-      startBlock: 23240181,
-    },
-    // Pendle
+
+    // ---- Pendle ----------------------------------------------------------
     PendleLp: {
       chain: "mainnet",
       abi: PendleMarketV3Abi,
@@ -241,54 +228,15 @@ export default createConfig({
       chain: "mainnet",
       abi: mergeAbis([EqbPendleBoosterProxyAbi, EqbPendleBoosterImplAbi]),
       address: "0x4D32C8Ff2fACC771eC7Efc70d6A8468bC30C26bF",
-      startBlock: 23026848, // UsdafPendleLp deployment block
+      startBlock: 23026848,
     },
-    // Euler
+
+    // ---- Euler ----------------------------------------------------------
     EulerVault: {
       chain: "mainnet",
       abi: mergeAbis([EulerVaultProxyAbi, EulerVaultImplAbi]),
-      address: [
-        "0x477d7feE2d9dca0bA8F7CbEAa7da219b5bb2d1a7", // USDC
-        "0x46DEA62E4D631ce3FaC68ECeC2b1C4bA1500075A", // USDaf
-        "0x51147D1af05AEb441dE62db292f46580084c8380", // USDT
-      ],
+      address: EULER_VAULTS,
       startBlock: 23390752,
-    },
-    LqtyforksLp: {
-      chain: "mainnet",
-      abi: CurveStableSwapNgAbi,
-      address: "0x54628EA95D7e748c3783b855f4583DA96FB21895",
-      startBlock: 23338829,
-    },
-    LqtyforksGauge: {
-      chain: "mainnet",
-      abi: CurveLiquidityGaugeV6Abi,
-      address: "0xF575337B54C101111DA80B7a2e5440F6177BFF1a",
-      startBlock: 23379705,
-    },
-    LqtyforksSdGaugeV2: {
-      chain: "mainnet",
-      abi: StakeDaoRewardVaultAbi,
-      address: "0x690a086971A95c4fb91f5d692Aa0c6ca955f3061",
-      startBlock: 23488498,
-    },
-    FraxAfLp: {
-      chain: "mainnet",
-      abi: CurveStableSwapNgAbi,
-      address: "0x20d4c49a873EaeFf76EfBD0cF19002F6E19EF52c",
-      startBlock: 23498052,
-    },
-    FraxAfGauge: {
-      chain: "mainnet",
-      abi: CurveLiquidityGaugeV6Abi,
-      address: "0xE424b21a40CAd025B2f806B9a2d32Fdeaa78eE58",
-      startBlock: 23498054,
-    },
-    FraxAfSdGaugeV2: {
-      chain: "mainnet",
-      abi: StakeDaoRewardVaultAbi,
-      address: "0x1D63392E93fBbe963d7D955626FB41Ad5E784fd3",
-      startBlock: 23690974,
     },
   },
   blocks: {

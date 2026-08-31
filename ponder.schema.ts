@@ -236,8 +236,8 @@ export const TroveOperation = onchainTable("trove_operation", (t) => ({
   transactionHash: t.hex().notNull(),
   branch: t.text().notNull(),
   troveId: t.bigint().notNull(),
-  /** Liquity v2 Operation enum; see src/config/troves.ts. */
-  operation: t.integer().notNull(),
+  /** Liquity v2 Operation enum. Named operationKind because Ponder reserves "operation". */
+  operationKind: t.integer().notNull(),
   annualInterestRate: t.bigint().notNull(),
   debtIncreaseFromRedist: t.bigint().notNull(),
   debtIncreaseFromUpfrontFee: t.bigint().notNull(),

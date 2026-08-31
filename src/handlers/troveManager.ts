@@ -184,7 +184,7 @@ ponder.on("TroveManager:TroveOperation", async ({ event, context }) => {
     transactionHash: event.transaction.hash,
     branch: branch.symbol,
     troveId: event.args._troveId,
-    operation,
+    operationKind: operation,
     annualInterestRate: event.args._annualInterestRate,
     debtIncreaseFromRedist: event.args._debtIncreaseFromRedist,
     debtIncreaseFromUpfrontFee: event.args._debtIncreaseFromUpfrontFee,

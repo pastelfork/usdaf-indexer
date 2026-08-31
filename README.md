@@ -240,6 +240,8 @@ plotting a series must forward-fill.
 ## Further reading
 
 - [Adding a pool](docs/adding-a-pool.md) — the common extension, end to end
+- [Schema migration](docs/migration.md) — mapping from the previous schema, and
+  how to redeploy without breaking a live consumer
 
 ## License
 

@@ -2,7 +2,7 @@ import { ponder } from "ponder:registry";
 import { PendleLpBalance, PendleBooster } from "ponder:schema";
 import { markets } from "../pendleMarkets";
 import { getAddress, zeroAddress } from "viem";
-import { eq } from "drizzle-orm";
+import { eq } from "ponder";
 
 // Pendle LP
 ponder.on("PendleLp:Transfer", async ({ event, context }) => {
